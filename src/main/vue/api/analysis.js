@@ -16,12 +16,15 @@ export default {
         });
     },
 
-    // Start the analysis using the fileId
-    startAnalysis(fileId, designMatrix) {
+    // Start the analysis using the fileId and the user's analysis options
+    startAnalysis(fileId, designMatrix, options) {
         const formData = new FormData();
         formData.append('fileId', fileId);
         formData.append('designMatrix', JSON.stringify(designMatrix));
-        
+        if (options) {
+            formData.append('options', JSON.stringify(options));
+        }
+
         return axios.post('/api/analysis/start', formData);
     },
     getHistory() {

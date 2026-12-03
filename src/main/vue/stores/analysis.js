@@ -34,15 +34,15 @@ export const useAnalysisStore = defineStore('analysis', () => {
         }
     }
 
-    async function startAnalysis(designMatrix) {
+    async function startAnalysis(designMatrix, options) {
         if (!uploadedFileId.value) {
             throw new Error("No file uploaded yet");
         }
 
         isAnalyzing.value = true;
-        
+
         try {
-            const response = await analysisAPI.startAnalysis(uploadedFileId.value, designMatrix);
+            const response = await analysisAPI.startAnalysis(uploadedFileId.value, designMatrix, options);
             return response.data; 
         } catch (error) {
             console.error('Error starting analysis:', error);

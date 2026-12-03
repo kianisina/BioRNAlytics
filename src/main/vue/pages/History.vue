@@ -96,17 +96,22 @@ function renderPlotly(data, comparison) {
         };
     };
     
+    // Use the thresholds the user chose for this job (older jobs: 0.05 and 1)
+    const job = analysisStore.historyJobs.find(j => j.id === activeJobId.value);
+    const padjCut = job?.options?.padjThreshold ?? 0.05;
+    const lfcCut = job?.options?.log2fcThreshold ?? 1;
+
     const layout = {
         title: `Volcano Plot: ${comparison}`,
         xaxis: { title: 'Log2 Fold Change' },
         yaxis: { title: '-Log10 Adjusted p-value' },
         hovermode: 'closest',
         shapes: [
-            // Vertical dashed lines at -1 and 1
-            { type: 'line', x0: -1, x1: -1, y0: 0, y1: 1, yref: 'paper', line: { color: 'black', dash: 'dash' } },
-            { type: 'line', x0: 1, x1: 1, y0: 0, y1: 1, yref: 'paper', line: { color: 'black', dash: 'dash' } },
-            // Horizontal dashed line at p-adj = 0.05
-            { type: 'line', x0: 0, x1: 1, xref: 'paper', y0: -Math.log10(0.05), y1: -Math.log10(0.05), line: { color: 'black', dash: 'dash' } }
+            // Vertical dashed lines at the log2 fold change threshold
+            { type: 'line', x0: -lfcCut, x1: -lfcCut, y0: 0, y1: 1, yref: 'paper', line: { color: 'black', dash: 'dash' } },
+            { type: 'line', x0: lfcCut, x1: lfcCut, y0: 0, y1: 1, yref: 'paper', line: { color: 'black', dash: 'dash' } },
+            // Horizontal dashed line at the adjusted p-value threshold
+            { type: 'line', x0: 0, x1: 1, xref: 'paper', y0: -Math.log10(padjCut), y1: -Math.log10(padjCut), line: { color: 'black', dash: 'dash' } }
         ]
     };
     

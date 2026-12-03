@@ -46,10 +46,18 @@ RUN apt-get update \
       r-cran-ggrepel \
       r-cran-plotly \
       r-cran-htmlwidgets \
+      r-cran-jsonlite \
+      r-cran-biocmanager \
  && rm -rf /var/lib/apt/lists/*
 
-# Quick check during the build: fails if an R package is missing
-RUN Rscript -e 'for (p in c("DESeq2","ggplot2","ggrepel","plotly","htmlwidgets","AnnotationDbi","org.Hs.eg.db")) suppressPackageStartupMessages(library(p, character.only = TRUE)); cat("R-Pakete OK\n")'
+# Mouse annotation (gene symbols for organism "mouse"). BiocManager picks the
+# Bioconductor release that matches the installed R version. If the download
+# fails, the build continues: deg.R then keeps mouse Ensembl IDs without symbols.
+RUN Rscript -e 'BiocManager::install("org.Mm.eg.db", ask = FALSE, update = FALSE)' \
+ || echo "WARNING: org.Mm.eg.db could not be installed - mouse gene symbols unavailable"
+
+# Quick check during the build: fails if a required R package is missing
+RUN Rscript -e 'for (p in c("DESeq2","ggplot2","ggrepel","jsonlite","AnnotationDbi","org.Hs.eg.db")) suppressPackageStartupMessages(library(p, character.only = TRUE)); cat("R-Pakete OK\n"); cat("Maus-Annotation:", requireNamespace("org.Mm.eg.db", quietly = TRUE), "\n")'
 
 WORKDIR /app
 COPY --from=build /build/app.jar /app/app.jar

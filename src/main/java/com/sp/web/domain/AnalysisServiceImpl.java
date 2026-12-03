@@ -10,9 +10,13 @@ import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -50,8 +54,49 @@ public class AnalysisServiceImpl implements AnalysisService {
         return tempFileId;
     }
 
+    // Group and sample names end up in file names and in coldata.csv, so only
+    // allow characters that are safe there (no commas, slashes or spaces).
+    private static final Pattern SAFE_NAME = Pattern.compile("[A-Za-z0-9._-]{1,100}");
+    private static final Pattern UUID_PATTERN = Pattern.compile("[0-9a-fA-F-]{36}");
+
     @Override
-    public AnalysisJob createAndStartJob(String tempFileId, String designMatrixJson, User user) throws Exception {
+    public AnalysisJob createAndStartJob(String tempFileId, String designMatrixJson, String optionsJson, User user) throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+
+        // Parse and check all user input BEFORE a job is created, so invalid
+        // input gives a clear error message instead of a failed job.
+        if (tempFileId == null || !UUID_PATTERN.matcher(tempFileId).matches()) {
+            throw new IllegalArgumentException("Ungültige Datei-ID. Bitte die Datei erneut hochladen.");
+        }
+
+        Map<String, List<String>> designMatrix = mapper.readValue(
+            designMatrixJson, new TypeReference<LinkedHashMap<String, List<String>>>() {}
+        );
+        if (designMatrix.size() < 2) {
+            throw new IllegalArgumentException("Es werden mindestens 2 Gruppen benötigt.");
+        }
+        Set<String> allSamples = new HashSet<>();
+        for (Map.Entry<String, List<String>> entry : designMatrix.entrySet()) {
+            checkName(entry.getKey(), "Gruppenname");
+            if (entry.getKey().contains("_vs_")) {
+                throw new IllegalArgumentException("Gruppennamen dürfen nicht \"_vs_\" enthalten: " + entry.getKey());
+            }
+            if (entry.getValue() == null || entry.getValue().isEmpty()) {
+                throw new IllegalArgumentException("Gruppe " + entry.getKey() + " hat keine Samples.");
+            }
+            for (String sample : entry.getValue()) {
+                checkName(sample, "Sample-Name");
+                if (!allSamples.add(sample)) {
+                    throw new IllegalArgumentException("Sample " + sample + " ist mehreren Gruppen zugeordnet.");
+                }
+            }
+        }
+
+        AnalysisOptions options = (optionsJson == null || optionsJson.isBlank())
+            ? new AnalysisOptions()
+            : mapper.readValue(optionsJson, AnalysisOptions.class);
+        options.validate(designMatrix.keySet());
+
         String jobId = UUID.randomUUID().toString();
 
         // Save Initial Job State to DB
@@ -60,16 +105,11 @@ public class AnalysisServiceImpl implements AnalysisService {
         job.setUsername(user.getUsername());
         job.setStatus("RUNNING");
         job.setCreatedAt(LocalDateTime.now());
+        job.setOptions(options);
         jobRepository.save(job);
 
         try {
-            // Parse Design Matrix
-            ObjectMapper mapper = new ObjectMapper();
-            Map<String, List<String>> designMatrix = mapper.readValue(
-            designMatrixJson, new TypeReference<Map<String, List<String>>>() {}
-            );
-            String[] groupNames = designMatrix.keySet().toArray(new String[0]);
-            job.setComparisonSummary(String.join(" vs ", groupNames));
+            job.setComparisonSummary(buildComparisonSummary(designMatrix, options));
 
             // Setup Permanent Directory
             Path userJobDir = Paths.get(baseStorageDir, user.getUsername(), jobId);
@@ -93,7 +133,10 @@ public class AnalysisServiceImpl implements AnalysisService {
             }
             job.setColDataFilePath(colDataFile.getAbsolutePath());
 
-            
+            // Write the user's options for deg.R
+            mapper.writerWithDefaultPrettyPrinter()
+                  .writeValue(new File(userJobDir.toFile(), "options.json"), options);
+
 
             // Update Job
             job.setStatus("COMPLETED");
@@ -112,6 +155,25 @@ public class AnalysisServiceImpl implements AnalysisService {
             jobRepository.save(job);
             throw e;
         }
+    }
+
+    private static void checkName(String name, String label) {
+        if (name == null || !SAFE_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException(label + " \"" + name
+                + "\" ist ungültig. Erlaubt sind Buchstaben, Zahlen, Punkt, Bindestrich und Unterstrich.");
+        }
+    }
+
+    /** Short text for the history, e.g. "Ser vs control, p38 vs control". */
+    private static String buildComparisonSummary(Map<String, List<String>> designMatrix, AnalysisOptions options) {
+        if (options.getComparisons().isEmpty()) {
+            return String.join(" vs ", designMatrix.keySet()) + " (alle Paare)";
+        }
+        List<String> parts = new ArrayList<>();
+        for (AnalysisOptions.Comparison c : options.getComparisons()) {
+            parts.add(c.getGroup1() + " vs " + c.getGroup2());
+        }
+        return String.join(", ", parts);
     }
 
     @Override

@@ -55,10 +55,14 @@ public class AnalysisController {
     public ResponseEntity<?> startAnalysis(
             @RequestParam("fileId") String fileId,
             @RequestParam("designMatrix") String designMatrixJson,
+            @RequestParam(value = "options", required = false) String optionsJson,
             @AuthenticationPrincipal User user) {
         try {
-            AnalysisJob job = analysisService.createAndStartJob(fileId, designMatrixJson, user);
+            AnalysisJob job = analysisService.createAndStartJob(fileId, designMatrixJson, optionsJson, user);
             return ResponseEntity.ok(job);
+        } catch (IllegalArgumentException e) {
+            // Invalid input: tell the user exactly what is wrong
+            return ResponseEntity.badRequest().body(e.getMessage());
         } catch (Exception e) {
             return ResponseEntity.internalServerError().body("Analysis failed: " + e.getMessage());
         }

@@ -17,7 +17,10 @@ public class AnalysisJob {
     private LocalDateTime createdAt;
     
     private String comparisonSummary;
-    
+
+    // Settings the user chose for this analysis
+    private AnalysisOptions options;
+
     // File paths
     private String countFilePath;
     private String colDataFilePath;
